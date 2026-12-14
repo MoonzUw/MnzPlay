@@ -6,9 +6,9 @@ A single-file web gaming and emulation portal (`index.html`) built with vanilla 
 
 ## ✨ Features
 
-* **Catalog & Navigation:** *Games*, *Favorites*, *Recent*, *Friends*, *Achievements*, and *Settings* tabs, with instant search and system filtering (`N64`, `SNES`, `WEB`).
+* **Catalog & Navigation:** *Games*, *Favorites*, *Recent*, *Friends*, *Achievements*, and *Settings* tabs, with instant search and system filtering (`N64`, `SNES`, `GBA`, `WEB`).
 * **3D Physical Media:** Front-and-back card flip view showing game details, launch actions, and custom front/back cover art saved locally in the browser.
-* **In-Browser Emulation:** Powered by **EmulatorJS** (`n64` and `snes`) with local ROM loading directly inside the player, plus links/shortcuts for external `WEB` titles.
+* **In-Browser Emulation:** Powered by **EmulatorJS** (`n64`, `snes` and `gba`) with local ROM loading directly inside the player, plus links/shortcuts for external `WEB` titles.
 * **Controller & Input Support:** Gamepad API support with D-pad/analog navigation, adjustable deadzone, button shortcuts, and keyboard controls.
 * **Friends & Chat:** Friends list grouped by status (*In-Game*, *Online*, *Offline*), live/current game display, profile photo & nickname customization, and cloud-synced chat when signed in.
 * **Language Detection:** Automatic initial locale detection with support for `pt-BR`, `en`, and `es`.
@@ -37,7 +37,7 @@ A single-file web gaming and emulation portal (`index.html`) built with vanilla 
 
 ## ⚠️ ROM Notice
 
-ROMs are **not** included in this repository. Use the **ROM** button inside the player to load your own compatible ROM files (`.z64`, `.n64`, `.v64`, `.sfc`, `.smc`) directly in the browser.
+ROMs are **not** included in this repository. Use the **ROM** button inside the player to load your own compatible ROM files (`.z64`, `.n64`, `.v64`, `.sfc`, `.smc`, `.gba`) directly in the browser.
 
 ## Support / Ko-fi
 

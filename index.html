@@ -651,6 +651,7 @@ kbd {
     <button class="chip active" data-system="all">Todos</button>
     <button class="chip" data-system="N64">Nintendo 64 (N64)</button>
     <button class="chip" data-system="SNES">Super Nintendo (SNES)</button>
+    <button class="chip" data-system="GBA">Game Boy Advance (GBA)</button>
     <button class="chip" data-system="WEB">Web / JS</button>
   </div>
 </section>
@@ -920,7 +921,7 @@ kbd {
   <div class="player-bar">
     <button class="btn" id="btn-back">← Voltar</button>
     <div class="player-title" id="player-title">—</div>
-    <button class="btn" id="btn-rom" title="Escolher arquivo de ROM (.z64, .n64, .v64, .sfc, .smc)">📂 ROM</button>
+    <button class="btn" id="btn-rom" title="Escolher arquivo de ROM (.z64, .n64, .v64, .sfc, .smc, .gba)">📂 ROM</button>
     <button class="btn" id="btn-restart">↻ Reiniciar</button>
     <button class="btn" id="btn-full">⛶ Tela Cheia</button>
   </div>
@@ -930,11 +931,11 @@ kbd {
         <h3>ROM necessária</h3>
         <p id="rom-reason"></p>
         <button class="btn primary" id="btn-rom-pick">Escolher ROM…</button>
-        <small>Formatos aceitos: .z64, .n64, .v64, .sfc, .smc. O arquivo é lido apenas na memória deste navegador e não é enviado a lugar nenhum.</small>
+        <small>Formatos aceitos: .z64, .n64, .v64, .sfc, .smc, .gba. O arquivo é lido apenas na memória deste navegador e não é enviado a lugar nenhum.</small>
       </div>
     </div>
   </div>
-  <input type="file" id="rom-file" accept=".z64,.n64,.v64,.sfc,.smc" hidden>
+  <input type="file" id="rom-file" accept=".z64,.n64,.v64,.sfc,.smc,.gba" hidden>
 </div>
 
 <script>
@@ -963,6 +964,7 @@ kbd {
     { id: 'n64-003', titulo: 'Mario Kart 64', sistema: 'N64', runner: 'ejs', core: 'n64', arquivo: 'roms/n64/mario-kart-64.z64', romBase64: '', capa: 'capas/n64/mario-kart-64.jpg', verso: '', ano: 1996, jogadores: '1-4 Jogadores', sinopse: 'Corridas arcade e modo Batalha com itens clássicos nas pistas do N64.' },
     { id: 'n64-005', titulo: 'Super Smash Bros.', sistema: 'N64', runner: 'ejs', core: 'n64', arquivo: 'roms/n64/super-smash-bros.z64', romBase64: '', capa: 'capas/n64/super-smash-bros.jpg', verso: '', ano: 1999, jogadores: '1-4 Jogadores', sinopse: 'Batalhas caóticas de plataforma reunindo ícones da Nintendo.' },
     { id: 'snes-001', titulo: 'Super Mario World', sistema: 'SNES', runner: 'ejs', core: 'snes', arquivo: 'roms/snes/super-mario-world.sfc', romBase64: '', capa: 'https://imgs.search.brave.com/XVgmqZDpMJs6U5YlNU0Vbmczla5_92kc2GGrDqWqKQ8/rs:fit:860:0:0:0/g:ce/aHR0cHM6Ly9tLm1l/ZGlhLWFtYXpvbi5j/b20vaW1hZ2VzL00v/TVY1QlpqWmtaV1Zq/TlRZdFpETXpaQzAw/TjJZeExUZzJOalV0/TVRkbE16SmlNRGsz/TVROaFhrRXlYa0Zx/Y0djQC5qcGc', verso: '', ano: 1990, jogadores: '1-2 Jogadores', sinopse: 'Plataforma clássico do SNES em Dinosaur Land com Yoshi, capas e fases secretas.' },
+    { id: 'gba-001', titulo: 'Need for Speed: Underground 2', sistema: 'GBA', runner: 'ejs', core: 'gba', arquivo: 'roms/gba/need-for-speed-underground-2.gba', romBase64: '', capa: '', verso: '', ano: 2004, jogadores: '1 Jogador', sinopse: 'Corridas de rua tunadas à noite em Bayview: personalize o carro, dispute rachas e suba no ranking da cidade. Versão de Game Boy Advance.' },
     {
       id: 'web-001',
       titulo: 'Hollow Knight: Silksong (Web)',
@@ -990,28 +992,28 @@ kbd {
   const LS_LANG = 'mnzplay:idioma';
   const LS_CHAT_CLEARED = 'mnzplay:chat_limpo';
   const MAX_RECENTES = 12;
-  const ROM_EXT = /\.(z64|n64|v64|sfc|smc)$/i;
+  const ROM_EXT = /\.(z64|n64|v64|sfc|smc|gba)$/i;
   const DEFAULT_CFG = { deadzone: 0.25, showHints: true, animations: true };
 
   const I18N = {
     'pt-BR': {
       tab_jogos: 'Jogos', tab_favoritos: 'Favoritos', tab_recentes: 'Recentes', tab_amigos: 'Amigos', tab_conquistas: 'Conquistas', tab_config: 'Configurações',
       search_ph: 'Buscar jogo…',
-      chip_all: 'Todos', chip_n64: 'Nintendo 64 (N64)', chip_snes: 'Super Nintendo (SNES)', chip_web: 'Web / JS',
+      chip_all: 'Todos', chip_n64: 'Nintendo 64 (N64)', chip_snes: 'Super Nintendo (SNES)', chip_gba: 'Game Boy Advance (GBA)', chip_web: 'Web / JS',
       cfg_title: 'Configurações', cfg_lang: 'Idioma / Language', cfg_save: 'Salvar e fechar', cfg_reset: 'Limpar dados locais',
       photo_title: 'Foto de Perfil', photo_choose: 'Escolher foto…', photo_remove: 'Remover foto', photo_nick: 'Nome / Apelido', photo_save: 'Salvar foto'
     },
     'en': {
       tab_jogos: 'Games', tab_favoritos: 'Favorites', tab_recentes: 'Recent', tab_amigos: 'Friends', tab_conquistas: 'Achievements', tab_config: 'Settings',
       search_ph: 'Search game…',
-      chip_all: 'All', chip_n64: 'Nintendo 64 (N64)', chip_snes: 'Super Nintendo (SNES)', chip_web: 'Web / JS',
+      chip_all: 'All', chip_n64: 'Nintendo 64 (N64)', chip_snes: 'Super Nintendo (SNES)', chip_gba: 'Game Boy Advance (GBA)', chip_web: 'Web / JS',
       cfg_title: 'Settings', cfg_lang: 'Idioma / Language', cfg_save: 'Save and close', cfg_reset: 'Clear local data',
       photo_title: 'Profile Picture', photo_choose: 'Choose photo…', photo_remove: 'Remove photo', photo_nick: 'Display Name', photo_save: 'Save photo'
     },
     'es': {
       tab_jogos: 'Juegos', tab_favoritos: 'Favoritos', tab_recentes: 'Recientes', tab_amigos: 'Amigos', tab_conquistas: 'Logros', tab_config: 'Configuración',
       search_ph: 'Buscar juego…',
-      chip_all: 'Todos', chip_n64: 'Nintendo 64 (N64)', chip_snes: 'Super Nintendo (SNES)', chip_web: 'Web / JS',
+      chip_all: 'Todos', chip_n64: 'Nintendo 64 (N64)', chip_snes: 'Super Nintendo (SNES)', chip_gba: 'Game Boy Advance (GBA)', chip_web: 'Web / JS',
       cfg_title: 'Configuración', cfg_lang: 'Idioma / Language', cfg_save: 'Guardar y cerrar', cfg_reset: 'Borrar datos locales',
       photo_title: 'Foto de Perfil', photo_choose: 'Elegir foto…', photo_remove: 'Quitar foto', photo_nick: 'Nombre / Apodo', photo_save: 'Guardar foto'
     }
@@ -1691,7 +1693,8 @@ kbd {
     if (chips[0]) chips[0].textContent = dict.chip_all;
     if (chips[1]) chips[1].textContent = dict.chip_n64;
     if (chips[2]) chips[2].textContent = dict.chip_snes;
-    if (chips[3]) chips[3].textContent = dict.chip_web;
+    if (chips[3]) chips[3].textContent = dict.chip_gba;
+    if (chips[4]) chips[4].textContent = dict.chip_web;
     $('#cfg-title').textContent = dict.cfg_title;
     const cfgLangSpan = $('#lbl-cfg-lang span');
     if (cfgLangSpan) cfgLangSpan.textContent = dict.cfg_lang;
@@ -2769,7 +2772,7 @@ p{margin:0;color:#9a8bb3;max-width:480px;line-height:1.5;font-size:.92rem}
 <script>
 (function(){
   var D = ${data};
-  var SUPPORTED = ['n64', 'snes'];
+  var SUPPORTED = ['n64', 'snes', 'gba'];
 
   function show(title, msg){
     var st = document.getElementById('status');
@@ -2919,7 +2922,7 @@ p{margin:0;color:#9a8bb3;max-width:480px;line-height:1.5;font-size:.92rem}
     const file = romFile.files && romFile.files[0];
     romFile.value = '';
     if (!file || !state.current) return;
-    if (!ROM_EXT.test(file.name)) { setPrompt('Formato não suportado (' + file.name + '). Use .z64, .n64, .v64, .sfc ou .smc.'); return; }
+    if (!ROM_EXT.test(file.name)) { setPrompt('Formato não suportado (' + file.name + '). Use .z64, .n64, .v64, .sfc, .smc ou .gba.'); return; }
     state.picked = { id: state.current.id, file };
     startGame();
   }
