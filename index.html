@@ -584,6 +584,26 @@ kbd {
   .btn { padding: 8px 10px; font-size: .8rem; }
   .steam-add-form { flex-direction: column; }
 }
+/* Amigos: tag, não lidas */
+.tab { position: relative; }
+.tab[data-unread]::after {
+  content: attr(data-unread); position: absolute; top: 0; right: 2px;
+  min-width: 17px; height: 17px; padding: 0 5px; border-radius: 999px;
+  display: grid; place-items: center; font-size: .66rem; font-weight: 800; line-height: 1;
+  background: #ff6bd6; color: #12061f; box-shadow: 0 0 8px rgba(255,107,214,.6);
+}
+.steam-my-tag-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: .82rem; color: var(--muted); flex-wrap: wrap; }
+.steam-my-tag-row b { color: var(--accent-2); }
+.steam-friend-tag { color: var(--muted); font-weight: 500; font-size: .8em; }
+.steam-unread {
+  min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; align-self: center;
+  display: grid; place-items: center; font-size: .72rem; font-weight: 800;
+  background: #ff6bd6; color: #12061f;
+}
+.steam-friend.selected { box-shadow: inset 0 0 0 1px var(--accent-2); }
+.steam-friend-main:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; border-radius: 10px; }
+.chat-msg.failed { border-color: var(--err); opacity: .8; }
+.chat-msg.failed time { color: var(--err); }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
@@ -661,6 +681,10 @@ kbd {
             <div class="steam-me-info">
               <h2 id="steam-my-name">Jogador</h2>
               <div class="steam-me-sub online" id="steam-my-sub">Online</div>
+              <div class="steam-my-tag-row" id="steam-my-tag-row" hidden>
+                Sua tag: <b id="steam-my-tag"></b>
+                <button class="btn btn-sm" type="button" id="btn-copy-tag" title="Copiar sua tag para passar aos amigos">Copiar</button>
+              </div>
             </div>
           </div>
           <div class="steam-me-controls">
@@ -676,8 +700,8 @@ kbd {
         <div class="steam-toolbar">
           <input class="steam-filter-input" id="steam-filter" type="search" placeholder="Filtrar amigos…" autocomplete="off" aria-label="Filtrar amigos">
           <form class="steam-add-form" id="steam-add-form" autocomplete="off">
-            <input class="steam-add-input" id="steam-add-input" type="text" placeholder="Adicionar amigo (nick, e-mail ou UUID)…" maxlength="64" aria-label="Adicionar amigo por nick, e-mail ou UUID">
-            <button class="btn primary btn-sm" type="submit">+ Adicionar</button>
+            <input class="steam-add-input" id="steam-add-input" type="text" placeholder="Adicionar amigo pela tag (ex.: moonz)…" maxlength="25" aria-label="Adicionar amigo pela tag">
+            <button class="btn primary btn-sm" type="submit" id="steam-add-btn">+ Adicionar</button>
           </form>
         </div>
 
@@ -693,7 +717,7 @@ kbd {
           </div>
           <div class="steam-chat-head-actions">
             <button class="btn btn-sm" type="button" id="btn-chat-sync" disabled title="Buscar mensagens novas">↻</button>
-            <button class="btn btn-sm" type="button" id="btn-chat-clear" disabled title="Limpar conversa">Limpar</button>
+            <button class="btn btn-sm" type="button" id="btn-chat-clear" disabled title="Esconde a conversa só para você">Limpar</button>
           </div>
         </div>
         <div class="steam-chat-log" id="chat-log">
@@ -737,6 +761,7 @@ kbd {
   <span><kbd>F</kbd> / <kbd>X</kbd> Favoritar</span>
   <span><kbd>Start</kbd> Config</span>
   <span><kbd>Esc</kbd> / <kbd>B</kbd> Fechar</span>
+  <span><kbd>Select</kbd>+<kbd>Start</kbd> Sair do jogo</span>
 </footer>
 
 <!-- Menu de configurações -->
@@ -916,17 +941,21 @@ kbd {
 (() => {
   'use strict';
 
+  /* Supabase: a chave "publishable/anon" é pública por design; quem protege
+     os dados é o RLS. Antes de usar Amigos, rode supabase/mnzplay-supabase.sql
+     no SQL Editor do Supabase. NUNCA coloque a chave service_role aqui. */
   const CONFIG = {
     SUPABASE_URL: 'https://ehkeyytoptzuotrlkkns.supabase.co',
     SUPABASE_ANON_KEY: 'sb_publishable_20Wem9wVe37gOSdvzsiWnQ_ko2KxdgX',
-    TABLE: 'perfis',
-    MSG_TABLE: 'mensagens',
+    TABLE: 'perfis',                 // privado: favoritos, recentes, amigos
+    PRESENCE_TABLE: 'presenca',      // público para logados: tag, nome, jogo, status
+    MSG_TABLE: 'chat_mensagens',     // chat: só remetente e destinatário leem
     SDK_URL: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2',
     EJS_PATH: 'https://cdn.emulatorjs.org/stable/data/'
   };
   const CLOUD_ON = Boolean(CONFIG.SUPABASE_URL.trim() && CONFIG.SUPABASE_ANON_KEY.trim());
   const DEV_NICKS = ['moonzuw'];
-  const ONLINE_WINDOW_MS = 15 * 60 * 1000;
+  const ONLINE_WINDOW_MS = 150 * 1000; // sem sinal por 2,5 min = offline
 
   const GAMES = [
     { id: 'n64-001', titulo: 'Super Mario 64', sistema: 'N64', runner: 'ejs', core: 'n64', arquivo: 'roms/n64/super-mario-64.z64', romBase64: '', capa: 'https://coverproject.sfo2.cdn.digitaloceanspaces.com/nintendo_64/nintendo_64.supermario64_US.16220529131055272362_thumb.jpg', verso: '', ano: 1996, jogadores: '1 Jogador', sinopse: 'Explore o castelo da Princesa Peach, entre nos quadros e colete 120 estrelas em 3D.' },
@@ -959,6 +988,7 @@ kbd {
   const LS_PRESENCE = 'mnzplay:presenca';
   const LS_PHOTO = 'mnzplay:foto_perfil';
   const LS_LANG = 'mnzplay:idioma';
+  const LS_CHAT_CLEARED = 'mnzplay:chat_limpo';
   const MAX_RECENTES = 12;
   const ROM_EXT = /\.(z64|n64|v64|sfc|smc)$/i;
   const DEFAULT_CFG = { deadzone: 0.25, showHints: true, animations: true };
@@ -1033,45 +1063,24 @@ kbd {
     return GAMES.find(g => norm(g.titulo) === norm(label) || norm(g.id) === norm(label)) || null;
   }
 
-  function isRecentlyActive(updatedAtStr, maxMs = ONLINE_WINDOW_MS) {
-    if (!updatedAtStr) return false;
-    const ts = new Date(updatedAtStr).getTime();
-    if (Number.isNaN(ts)) return false;
-    return (Date.now() - ts) <= maxMs;
-  }
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+  /* Aceita os formatos antigos (só nome) e o novo ({ id, tag }) */
   function cleanFriends(v) {
     if (!Array.isArray(v)) return [];
     const seen = new Set();
     const out = [];
     for (const item of v) {
-      if (typeof item === 'string') {
-        const tag = item.trim().slice(0, 64);
-        const key = norm(tag);
-        if (tag && !seen.has(key)) {
-          seen.add(key);
-          out.push({ tag, userId: '', playing: '', presence: 'offline', updatedAt: '', avatarUrl: '', addedAt: new Date().toISOString() });
-        }
-      } else if (item && typeof item === 'object' && typeof item.tag === 'string') {
-        const tag = item.tag.trim().slice(0, 64);
-        const key = norm(tag);
-        if (tag && !seen.has(key)) {
-          seen.add(key);
-          const updatedAt = item.updatedAt || item.atualizado_em || '';
-          const active = isRecentlyActive(updatedAt);
-          const playing = active ? resolveGameLabel(item.playing || item.jogo_atual || item.currentGame || '') : '';
-          const pres = item.presence === 'offline' ? 'offline' : (active ? (item.presence === 'away' ? 'away' : 'online') : 'offline');
-          out.push({
-            tag,
-            userId: item.userId || item.user_id || '',
-            playing,
-            presence: pres,
-            updatedAt,
-            avatarUrl: typeof (item.avatarUrl || item.avatar_url) === 'string' ? (item.avatarUrl || item.avatar_url) : '',
-            addedAt: item.addedAt || new Date().toISOString()
-          });
-        }
-      }
+      const obj = typeof item === 'string' ? { tag: item } : (item && typeof item === 'object' ? item : null);
+      if (!obj) continue;
+      const rawId = String(obj.id || obj.userId || obj.user_id || '');
+      const id = UUID_RE.test(rawId) ? rawId.toLowerCase() : '';
+      const tag = norm(obj.tag || '').replace(/^@+/, '').replace(/\s+/g, '_').replace(/[^a-z0-9_.-]/g, '').slice(0, 24);
+      if (!id && !tag) continue;
+      const key = id || 'tag:' + tag;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ id, tag: tag || 'jogador', nome: String(obj.nome || '').slice(0, 40), avatar: '', playing: '', presence: 'offline', seenAt: '' });
     }
     return out;
   }
@@ -1082,34 +1091,6 @@ kbd {
     const d = new Date(isoOrStr);
     if (Number.isNaN(d.getTime())) return String(isoOrStr);
     return d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-  }
-
-  function normalizeMsg(m) {
-    return {
-      id: m.id || `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      fromMe: m.fromMe !== undefined ? Boolean(m.fromMe) : true,
-      text: String(m.text || m.texto || ''),
-      time: m.time || formatTimePt(m.criado_em || m.createdAt || new Date().toISOString()),
-      createdAt: m.createdAt || m.criado_em || new Date().toISOString(),
-      cloudSaved: Boolean(m.cloudSaved || m.id)
-    };
-  }
-
-  function cleanChatsMap(raw) {
-    const out = {};
-    if (!raw || typeof raw !== 'object') return out;
-    for (const [k, arr] of Object.entries(raw)) {
-      if (!Array.isArray(arr)) continue;
-      const seen = new Set();
-      out[norm(k)] = arr.map(normalizeMsg).filter(m => {
-        if (!m.text.trim()) return false;
-        const dedupKey = `${m.text}__${m.createdAt}__${m.fromMe}`;
-        if (seen.has(dedupKey)) return false;
-        seen.add(dedupKey);
-        return true;
-      });
-    }
-    return out;
   }
 
   function detectInitialLang() {
@@ -1134,10 +1115,12 @@ kbd {
   const state = {
     tab: 'jogos', system: 'all', query: '',
     favs: load(LS_FAV), recents: load(LS_REC),
-    friends: cleanFriends(load(LS_FRIENDS)),
+    friends: [],          // vem da nuvem ao entrar na conta
     friendFilter: '',
     selectedFriend: null,
-    chats: cleanChatsMap(loadObj(LS_CHATS)),
+    chats: {},            // { user_id do amigo: [mensagens] }
+    chatCleared: {},
+    unread: {},
     presence: ['online', 'away', 'offline'].includes(localStorage.getItem(LS_PRESENCE))
       ? localStorage.getItem(LS_PRESENCE)
       : 'online',
@@ -1168,8 +1151,6 @@ kbd {
   const persistLocal = () => {
     save(LS_FAV, state.favs);
     save(LS_REC, state.recents);
-    save(LS_FRIENDS, state.friends);
-    save(LS_CHATS, state.chats);
     try { localStorage.setItem(LS_PRESENCE, state.presence); } catch {}
   };
 
@@ -1300,50 +1281,64 @@ kbd {
   }
 
   /* =====================================================================
-   * AUTENTICAÇÃO SUPABASE, AMIGOS ESTILO STEAM E CHAT NA NUVEM
+   * CONTA, AMIGOS E CHAT (Supabase)
+   *
+   * Cada coisa fica numa tabela própria:
+   *   perfis          -> privado (favoritos, recentes, lista de amigos)
+   *   presenca        -> o que os amigos podem ver (tag, nome, foto, jogo, status)
+   *   chat_mensagens  -> só quem mandou e quem recebeu conseguem ler
+   *
+   * Amigos são identificados pelo user_id (UUID), nunca por nome. A tag
+   * (@moonz) serve só para encontrar a pessoa na hora de adicionar.
    * ===================================================================== */
   const SYNC_LABELS = { local: 'Desconectado', syncing: 'Sincronizando...', saved: 'Salvo na nuvem', error: 'Erro de sincronização' };
-  const cloud = { client: null, user: null, status: 'local', timer: null, heartbeatTimer: null, ready: false, channel: null, msgChannel: null };
+  const HEARTBEAT_MS = 45 * 1000;
+  const POLL_MS = 20 * 1000;
+  const TAG_RE = /^[a-z0-9_.-]{2,24}$/;
+  const PRESENCE_COLS = 'user_id, tag, nome, avatar_url, jogo_atual, status, visto_em';
+  const MSG_COLS = 'id, remetente_id, destinatario_id, texto, criado_em';
+
+  const cloud = {
+    client: null, user: null, session: null, status: 'local', timer: null, ready: false,
+    channel: null, heartbeat: null, poll: null,
+    myTag: '', lastMsgAt: '', socialOk: true
+  };
+
+  const toTag = (raw) => norm(raw).replace(/^@+/, '').replace(/\s+/g, '_').replace(/[^a-z0-9_.-]/g, '').slice(0, 24);
+  const safeImg = (url) => (/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(url || '') || /^https:\/\//i.test(url || '')) ? url : '';
+  const friendKey = (f) => (f ? (f.id || 'tag:' + f.tag) : '');
+  const friendLabel = (f) => (f.nome ? f.nome : '@' + f.tag);
+  const timeOf = (iso) => Date.parse(iso || '') || 0;
 
   function isCloudAuthenticated() {
     return Boolean(cloud.ready && cloud.client && cloud.user);
   }
 
+  /* Nome público: nunca usa o e-mail (ele iria para a tabela que os amigos leem) */
   function getMyDisplayName() {
     if (!cloud.user) return 'Jogador';
-    if (cloud.user.is_anonymous) return 'Convidado';
     const nick = cloud.user.user_metadata && cloud.user.user_metadata.nickname;
-    return nick || cloud.user.email || 'Conta MnzPlay';
+    if (nick) return nick;
+    if (cloud.myTag) return cloud.myTag;
+    return cloud.user.is_anonymous ? 'Convidado' : 'Jogador';
   }
 
-  function getMyAliases() {
-    const aliases = new Set();
-    if (!cloud.user) return aliases;
-    if (cloud.user.id) aliases.add(norm(cloud.user.id));
-    if (cloud.user.email) aliases.add(norm(cloud.user.email));
-    if (cloud.user.user_metadata && cloud.user.user_metadata.nickname) {
-      aliases.add(norm(cloud.user.user_metadata.nickname));
-    }
-    aliases.add(norm(getMyDisplayName()));
-    aliases.delete('');
-    return aliases;
-  }
-
-  function isDevUser(name) {
-    const clean = norm(name || '').trim();
+  /* Tag DEV: vale para o nick/tag da lista DEV_NICKS.
+     O teste pelo e-mail só vale para o seu próprio nome (antes marcava todo mundo). */
+  function isDevUser(name, isMe) {
+    const clean = norm(name || '').replace(/^@+/, '');
     if (DEV_NICKS.includes(clean)) return true;
-    if (cloud.user && cloud.user.email && norm(cloud.user.email).startsWith('moonzuw@')) return true;
+    if (isMe && cloud.user && cloud.user.email && norm(cloud.user.email).startsWith('moonzuw@')) return true;
     return false;
   }
 
-  function buildNameFragment(name) {
+  function buildNameFragment(name, isMe) {
     const frag = document.createDocumentFragment();
     const span = document.createElement('span');
     span.className = 'steam-friend-name-txt';
     span.textContent = name;
     frag.appendChild(span);
-
-    if (isDevUser(name)) {
+    if (isDevUser(name, isMe)) {
       const badge = document.createElement('span');
       badge.className = 'dev-badge';
       badge.textContent = 'DEV';
@@ -1355,7 +1350,7 @@ kbd {
   function setNameWithDevBadge(el, name) {
     if (!el) return;
     el.innerHTML = '';
-    el.appendChild(buildNameFragment(name));
+    el.appendChild(buildNameFragment(name, true));
   }
 
   function setSync(status) {
@@ -1397,185 +1392,288 @@ kbd {
     });
   }
 
-  function subscribeRealtime() {
-    if (!cloud.client) return;
-    if (!cloud.channel) {
-      try {
-        cloud.channel = cloud.client
-          .channel('mnzplay-perfis-presenca')
-          .on('postgres_changes', { event: '*', schema: 'public', table: CONFIG.TABLE }, (payload) => {
-            const changedRow = payload && payload.new;
-            if (cloud.user && changedRow && changedRow.user_id === cloud.user.id) return;
-            refreshFriendsPresence(true);
-          })
-          .subscribe();
-      } catch {}
+  /* Erro das tabelas sociais: avisa uma vez se elas ainda não existem */
+  function socialError(error) {
+    const msg = (error && error.message) || String(error || '');
+    if (/does not exist|could not find the table|PGRST205|42P01/i.test(msg + ' ' + (error && error.code))) {
+      cloud.socialOk = false;
+      setSteamMsg('Faltam as tabelas de amigos no Supabase. Rode o arquivo mnzplay-supabase.sql no SQL Editor.', 'err');
+      return;
     }
-    if (!cloud.msgChannel) {
-      try {
-        cloud.msgChannel = cloud.client
-          .channel('mnzplay-mensagens-live')
-          .on('postgres_changes', { event: 'INSERT', schema: 'public', table: CONFIG.MSG_TABLE }, () => {
-            if (isCloudAuthenticated()) pullMessagesFromCloud(state.selectedFriend || null);
-          })
-          .subscribe();
-      } catch {}
-    }
+    setSteamMsg(msg || 'Erro ao falar com a nuvem.', 'err');
   }
 
-  function startHeartbeat() {
-    if (cloud.heartbeatTimer) clearInterval(cloud.heartbeatTimer);
-    cloud.heartbeatTimer = setInterval(() => {
-      if (isCloudAuthenticated() && state.presence !== 'offline') {
-        pushNow();
-      }
-      if (isCloudAuthenticated()) {
-        refreshFriendsPresence(true);
-      }
-    }, 60000);
+  function dedupeFriends(list) {
+    const seen = new Set();
+    const me = cloud.user ? cloud.user.id : '';
+    return list.filter(f => {
+      const k = friendKey(f);
+      if (!k || seen.has(k) || (me && f.id === me)) return false;
+      seen.add(k);
+      return true;
+    });
   }
 
-  function mapCloudMessageToFriendKey(row) {
-    const myId = cloud.user ? cloud.user.id : '';
-    const fromMe = row.remetente_id === myId;
-    const senderName = row.remetente_nome || '';
-    const senderKey = row.remetente_chave || '';
-    const destKey = row.destinatario_chave || '';
+  function getSelectedFriend() {
+    if (!state.selectedFriend) return null;
+    return state.friends.find(f => friendKey(f) === state.selectedFriend) || null;
+  }
 
-    if (fromMe) {
-      const matchedFriend = state.friends.find(f =>
-        norm(f.tag) === norm(destKey) || (f.userId && norm(f.userId) === norm(destKey))
-      );
-      return matchedFriend ? norm(matchedFriend.tag) : norm(destKey);
+  /* ---------- Presença ---------- */
+  function presenceFromRow(r) {
+    if (!r || r.status === 'offline') return 'offline';
+    if (Date.now() - timeOf(r.visto_em) > ONLINE_WINDOW_MS) return 'offline';
+    return r.status === 'away' ? 'away' : 'online';
+  }
+
+  function friendFromRow(r) {
+    const presence = presenceFromRow(r);
+    return {
+      id: r.user_id,
+      tag: r.tag,
+      nome: String(r.nome || '').slice(0, 40),
+      avatar: safeImg(r.avatar_url),
+      playing: presence === 'offline' ? '' : resolveGameLabel(r.jogo_atual || ''),
+      presence,
+      seenAt: r.visto_em || ''
+    };
+  }
+
+  /* Atualiza SÓ o amigo dono daquela linha (antes o código comparava a lista
+     de amigos de outras pessoas e acabava mostrando o seu jogo no amigo). */
+  function applyPresenceRow(r) {
+    if (!r || !r.user_id) return false;
+    const f = state.friends.find(x => x.id === r.user_id);
+    if (!f) return false;
+    Object.assign(f, friendFromRow(r));
+    return true;
+  }
+
+  function presencePayload() {
+    const invisible = state.presence === 'offline';
+    return {
+      nome: getMyDisplayName().slice(0, 40),
+      avatar_url: state.profilePhoto || null,
+      jogo_atual: invisible ? null : (state.nowPlaying || null),
+      status: state.presence,
+      visto_em: new Date().toISOString()
+    };
+  }
+
+  async function pushPresence() {
+    if (!isCloudAuthenticated() || !cloud.myTag || !cloud.socialOk) return;
+    const { error } = await cloud.client.from(CONFIG.PRESENCE_TABLE)
+      .update(presencePayload()).eq('user_id', cloud.user.id);
+    if (error) socialError(error);
+  }
+
+  /* Cria a linha de presença com uma tag única na primeira vez */
+  async function ensureMyPresence() {
+    if (!cloud.client || !cloud.user) return;
+    const uid = cloud.user.id;
+    const { data, error } = await cloud.client.from(CONFIG.PRESENCE_TABLE)
+      .select('tag').eq('user_id', uid).maybeSingle();
+    if (error) { socialError(error); return; }
+    if (data && data.tag) {
+      cloud.myTag = data.tag;
+      await pushPresence();
+      return;
     }
-
-    const matchedSender = state.friends.find(f =>
-      (f.userId && norm(f.userId) === norm(row.remetente_id)) ||
-      norm(f.tag) === norm(senderName) ||
-      norm(f.tag) === norm(senderKey)
-    );
-    return matchedSender ? norm(matchedSender.tag) : norm(senderName || senderKey || row.remetente_id);
+    const meta = cloud.user.user_metadata || {};
+    let base = toTag(meta.nickname || (cloud.user.email || '').split('@')[0] || '');
+    if (base.length < 2) base = 'jogador';
+    for (let i = 0; i < 6; i++) {
+      const candidate = i === 0 ? base : base.slice(0, 19) + Math.floor(1000 + Math.random() * 9000);
+      const { error: insErr } = await cloud.client.from(CONFIG.PRESENCE_TABLE)
+        .insert(Object.assign({ user_id: uid, tag: candidate }, presencePayload()));
+      if (!insErr) { cloud.myTag = candidate; return; }
+      if (insErr.code !== '23505') { socialError(insErr); return; }
+      // 23505 = tag já usada: tenta outra
+    }
+    setSteamMsg('Não consegui criar sua tag. Tente sincronizar de novo.', 'err');
   }
 
-  async function pullMessagesFromCloud(friendTag) {
-    if (!isCloudAuthenticated()) return;
+  /* Marca offline ao fechar a aba (o fetch keepalive sobrevive ao fechamento) */
+  function sendOfflineBeacon() {
+    if (!cloud.user || !cloud.session || !cloud.myTag) return;
     try {
-      const myAliases = [...getMyAliases()];
-      const filters = [`remetente_id.eq.${cloud.user.id}`];
-      myAliases.forEach(a => {
-        if (a && !a.includes(',')) filters.push(`destinatario_chave.eq.${a}`);
+      fetch(`${CONFIG.SUPABASE_URL.trim()}/rest/v1/${CONFIG.PRESENCE_TABLE}?user_id=eq.${cloud.user.id}`, {
+        method: 'PATCH',
+        keepalive: true,
+        headers: {
+          apikey: CONFIG.SUPABASE_ANON_KEY.trim(),
+          Authorization: 'Bearer ' + cloud.session.access_token,
+          'Content-Type': 'application/json',
+          Prefer: 'return=minimal'
+        },
+        body: JSON.stringify({ status: 'offline', jogo_atual: null, visto_em: new Date().toISOString() })
       });
-
-      const { data, error } = await cloud.client
-        .from(CONFIG.MSG_TABLE)
-        .select('id, remetente_id, remetente_nome, remetente_chave, destinatario_chave, texto, criado_em')
-        .or(filters.join(','))
-        .order('criado_em', { ascending: true })
-        .limit(400);
-
-      if (error || !Array.isArray(data)) return;
-
-      const byKey = {};
-      data.forEach(row => {
-        const key = mapCloudMessageToFriendKey(row);
-        if (!key) return;
-        if (friendTag && key !== norm(friendTag)) return;
-        if (!byKey[key]) byKey[key] = [];
-        byKey[key].push(normalizeMsg({
-          id: row.id,
-          fromMe: row.remetente_id === cloud.user.id,
-          text: row.texto,
-          createdAt: row.criado_em,
-          cloudSaved: true
-        }));
-      });
-
-      const grouped = Object.assign({}, state.chats);
-      const targetKeys = friendTag ? [norm(friendTag)] : Object.keys(byKey);
-      targetKeys.forEach(key => {
-        const existingLocal = (grouped[key] || []).filter(m => !m.cloudSaved);
-        const cloudList = byKey[key] || [];
-        grouped[key] = cleanChatsMap({ [key]: [...cloudList, ...existingLocal] })[key] || [];
-      });
-
-      state.chats = cleanChatsMap(grouped);
-      persistLocal();
-      renderChat();
     } catch {}
   }
 
   async function refreshFriendsPresence(silent) {
-    if (!isCloudAuthenticated()) {
+    if (!cloud.client || !cloud.user || !cloud.socialOk) {
       renderSteamFriends();
       return;
     }
-    try {
-      let res = await cloud.client
-        .from(CONFIG.TABLE)
-        .select('user_id, nome_exibicao, avatar_url, jogo_atual, atualizado_em')
-        .limit(200);
-
-      if (res.error && /avatar_url/i.test(res.error.message || '')) {
-        res = await cloud.client
-          .from(CONFIG.TABLE)
-          .select('user_id, nome_exibicao, jogo_atual, atualizado_em')
-          .limit(200);
-      }
-
-      const { data, error } = res;
+    const ids = state.friends.filter(f => f.id).map(f => f.id);
+    if (ids.length) {
+      const { data, error } = await cloud.client.from(CONFIG.PRESENCE_TABLE)
+        .select(PRESENCE_COLS).in('user_id', ids);
       if (error) {
-        if (!silent) setSteamMsg('Não foi possível atualizar status da nuvem: ' + error.message, 'err');
-        renderSteamFriends();
-        return;
+        if (!silent) socialError(error);
+      } else {
+        const seen = new Set();
+        (data || []).forEach(r => { applyPresenceRow(r); seen.add(r.user_id); });
+        state.friends.forEach(f => { if (f.id && !seen.has(f.id)) { f.presence = 'offline'; f.playing = ''; } });
       }
-      const rows = (Array.isArray(data) ? data : []).filter(r => !cloud.user || r.user_id !== cloud.user.id);
-      let changed = false;
-
-      state.friends = state.friends.map(f => {
-        const needle = norm(f.tag);
-        const match = rows.find(r =>
-          (f.userId && r.user_id === f.userId) ||
-          norm(r.user_id || '') === needle ||
-          norm(r.nome_exibicao || '') === needle
-        );
-        if (match) {
-          const activeNow = isRecentlyActive(match.atualizado_em);
-          const resolved = activeNow ? resolveGameLabel(match.jogo_atual || '') : '';
-          const nextPres = f.presence === 'offline' ? 'offline' : (activeNow ? 'online' : 'offline');
-          const nextAvatar = typeof match.avatar_url === 'string' ? match.avatar_url : (f.avatarUrl || '');
-          if (
-            resolved !== (f.playing || '') ||
-            nextPres !== f.presence ||
-            (match.user_id && match.user_id !== f.userId) ||
-            (match.atualizado_em || '') !== (f.updatedAt || '') ||
-            nextAvatar !== (f.avatarUrl || '')
-          ) {
-            changed = true;
-            return Object.assign({}, f, {
-              userId: match.user_id || f.userId || '',
-              playing: resolved,
-              presence: nextPres,
-              updatedAt: match.atualizado_em || '',
-              avatarUrl: nextAvatar
-            });
-          }
-        } else {
-          const activeStored = isRecentlyActive(f.updatedAt);
-          if (!activeStored && (f.playing || f.presence !== 'offline')) {
-            changed = true;
-            return Object.assign({}, f, { playing: '', presence: 'offline' });
-          }
-        }
-        return f;
-      });
-      if (changed) persistLocal();
-      renderSteamFriends();
-      renderChat();
-      await pullMessagesFromCloud(state.selectedFriend || null);
-      if (!silent) setSteamMsg('Status, fotos e mensagens sincronizados com a nuvem.', 'ok');
-    } catch {
-      renderSteamFriends();
     }
+    renderSteamFriends();
+    renderChat();
+    if (!silent) setSteamMsg('Amigos e mensagens atualizados.', 'ok');
+  }
+
+  /* Amigos antigos salvos só com nome: tenta achar pela tag */
+  async function resolvePendingFriends() {
+    if (!cloud.client || !cloud.socialOk) return;
+    const pending = state.friends.filter(f => !f.id && TAG_RE.test(f.tag));
+    if (!pending.length) return;
+    const { data, error } = await cloud.client.from(CONFIG.PRESENCE_TABLE)
+      .select(PRESENCE_COLS).in('tag', pending.map(f => f.tag));
+    if (error) { socialError(error); return; }
+    (data || []).forEach(r => {
+      if (r.user_id === cloud.user.id) return;
+      const f = state.friends.find(x => !x.id && x.tag === r.tag);
+      if (f) Object.assign(f, friendFromRow(r));
+    });
+    state.friends = dedupeFriends(state.friends);
+    schedulePush();
+  }
+
+  /* Quem te manda mensagem entra na sua lista automaticamente */
+  async function autoAddSenders(ids) {
+    const missing = [...new Set(ids)].filter(id => id !== cloud.user.id && !state.friends.some(f => f.id === id));
+    if (!missing.length) return;
+    const { data, error } = await cloud.client.from(CONFIG.PRESENCE_TABLE)
+      .select(PRESENCE_COLS).in('user_id', missing);
+    if (error || !data) return;
+    data.forEach(r => state.friends.push(friendFromRow(r)));
+    schedulePush();
+    renderSteamFriends();
+  }
+
+  /* ---------- Mensagens ---------- */
+  function chatClearedKey() {
+    return LS_CHAT_CLEARED + ':' + (cloud.user ? cloud.user.id : 'local');
+  }
+
+  function addMessageRow(row) {
+    if (!row || !cloud.user) return null;
+    const uid = cloud.user.id;
+    const fromMe = row.remetente_id === uid;
+    const other = fromMe ? row.destinatario_id : row.remetente_id;
+    if (!other) return null;
+    const list = state.chats[other] || (state.chats[other] = []);
+    if (list.some(m => m.id === row.id)) return null;
+    const msg = { id: row.id, fromMe, text: String(row.texto || ''), createdAt: row.criado_em };
+    list.push(msg);
+    list.sort((a, b) => timeOf(a.createdAt) - timeOf(b.createdAt));
+    if (!cloud.lastMsgAt || timeOf(row.criado_em) > timeOf(cloud.lastMsgAt)) cloud.lastMsgAt = row.criado_em;
+    return { other, msg };
+  }
+
+  function noteUnread(other) {
+    const viewing = state.tab === 'amigos' && state.selectedFriend === other && !document.hidden;
+    if (viewing) return;
+    state.unread[other] = (state.unread[other] || 0) + 1;
+    updateFriendsBadge();
+  }
+
+  function updateFriendsBadge() {
+    const total = Object.values(state.unread).reduce((a, n) => a + n, 0);
+    const tab = document.querySelector('.tab[data-tab="amigos"]');
+    if (!tab) return;
+    if (total > 0) tab.dataset.unread = total > 99 ? '99+' : String(total);
+    else delete tab.dataset.unread;
+  }
+
+  async function pullMessagesFromCloud() {
+    if (!cloud.client || !cloud.user || !cloud.socialOk) return;
+    const initial = !cloud.lastMsgAt;
+    let q = cloud.client.from(CONFIG.MSG_TABLE).select(MSG_COLS);
+    q = initial
+      ? q.order('criado_em', { ascending: false }).limit(300)
+      : q.gt('criado_em', cloud.lastMsgAt).order('criado_em', { ascending: true }).limit(200);
+    const { data, error } = await q;
+    if (error) { socialError(error); return; }
+    const rows = initial ? (data || []).slice().reverse() : (data || []);
+    const senders = [];
+    let changed = false;
+    rows.forEach(row => {
+      const r = addMessageRow(row);
+      if (!r) return;
+      changed = true;
+      senders.push(r.other);
+      if (!initial && !r.msg.fromMe) noteUnread(r.other);
+    });
+    if (senders.length) await autoAddSenders(senders);
+    if (changed) { renderSteamFriends(); renderChat(); }
+  }
+
+  async function onIncomingMessage(row) {
+    const r = addMessageRow(row);
+    if (!r) return;
+    if (!r.msg.fromMe) noteUnread(r.other);
+    await autoAddSenders([r.other]);
+    renderSteamFriends();
+    renderChat();
+  }
+
+  /* ---------- Tempo real + reserva por polling ---------- */
+  function startSocial() {
+    stopSocial();
+    if (!cloud.client || !cloud.user) return;
+    const uid = cloud.user.id;
+    try {
+      cloud.channel = cloud.client
+        .channel('mnzplay-social-' + uid)
+        .on('postgres_changes',
+          { event: 'INSERT', schema: 'public', table: CONFIG.MSG_TABLE, filter: `destinatario_id=eq.${uid}` },
+          (payload) => onIncomingMessage(payload.new))
+        .on('postgres_changes',
+          { event: '*', schema: 'public', table: CONFIG.PRESENCE_TABLE },
+          (payload) => {
+            if (applyPresenceRow(payload.new)) { renderSteamFriends(); renderChat(); }
+          })
+        .subscribe();
+    } catch {}
+    cloud.heartbeat = setInterval(pushPresence, HEARTBEAT_MS);
+    // Se o Realtime não estiver ativo no projeto, o polling garante a entrega
+    cloud.poll = setInterval(() => {
+      pullMessagesFromCloud();
+      refreshFriendsPresence(true);
+    }, POLL_MS);
+  }
+
+  function stopSocial() {
+    if (cloud.channel && cloud.client) { try { cloud.client.removeChannel(cloud.channel); } catch {} }
+    cloud.channel = null;
+    clearInterval(cloud.heartbeat);
+    clearInterval(cloud.poll);
+    cloud.heartbeat = null;
+    cloud.poll = null;
+  }
+
+  function resetSocialState() {
+    stopSocial();
+    state.friends = [];
+    state.chats = {};
+    state.unread = {};
+    state.selectedFriend = null;
+    cloud.myTag = '';
+    cloud.lastMsgAt = '';
+    cloud.socialOk = true;
+    updateFriendsBadge();
   }
 
   function applyLanguage() {
@@ -1719,20 +1817,24 @@ kbd {
       cloud.client = window.supabase.createClient(CONFIG.SUPABASE_URL.trim(), CONFIG.SUPABASE_ANON_KEY.trim());
       cloud.ready = true;
       renderAccount();
-      subscribeRealtime();
-      startHeartbeat();
       const { data, error } = await cloud.client.auth.getSession();
       if (error) throw error;
+      // Callback síncrono: só guarda a sessão (chamar o Supabase aqui dentro trava o cliente)
       cloud.client.auth.onAuthStateChange((evt, session) => {
-        if (evt === 'SIGNED_OUT' || !session) {
+        cloud.session = session || null;
+        if ((evt === 'SIGNED_OUT' || !session) && cloud.user) {
           cloud.user = null;
+          resetSocialState();
           setSync('local');
           renderAccount();
           renderSteamFriends();
           renderChat();
         }
       });
-      if (data.session) await onLogin(data.session.user, false);
+      if (data.session) {
+        cloud.session = data.session;
+        await onLogin(data.session.user, false);
+      }
     } catch (e) {
       setSync('error');
       setMsg(e.message || 'Falha ao iniciar a nuvem.', 'err');
@@ -1740,43 +1842,51 @@ kbd {
   }
 
   async function onLogin(user, merge) {
+    resetSocialState();
     cloud.user = user;
     setSync('syncing');
     renderAccount();
 
     const { data, error } = await cloud.client
       .from(CONFIG.TABLE).select('*').eq('user_id', user.id).maybeSingle();
-    if (error) { setSync('error'); setMsg(error.message, 'err'); throw error; }
+    if (error) { setSync('error'); setMsg(error.message, 'err'); return; }
 
+    // Amigos que versões antigas salvavam só no navegador
+    const legacyFriends = cleanFriends(load(LS_FRIENDS));
     if (data) {
       const cf = cleanIds(data.favoritos), cr = cleanIds(data.recentes);
-      const remoteFriends = cleanFriends(data.amigos);
       if (merge) {
         state.favs = uniq([...state.favs, ...cf]);
         state.recents = uniq([...state.recents, ...cr]).slice(0, MAX_RECENTES);
-        state.friends = cleanFriends([...state.friends, ...remoteFriends]);
       } else {
         state.favs = cf;
         state.recents = cr.slice(0, MAX_RECENTES);
-        state.friends = remoteFriends;
       }
-      if (!state.current) {
-        state.nowPlaying = '';
-      }
+      if (!state.current) state.nowPlaying = '';
       if (typeof data.avatar_url === 'string') {
-        state.profilePhoto = data.avatar_url;
+        state.profilePhoto = safeImg(data.avatar_url);
         try {
           if (state.profilePhoto) localStorage.setItem(LS_PHOTO, state.profilePhoto);
           else localStorage.removeItem(LS_PHOTO);
         } catch {}
       }
-      persistLocal();
-      render();
-      renderAccount();
     }
+    state.friends = dedupeFriends(cleanFriends([...cleanFriends(data && data.amigos), ...legacyFriends]));
+    try { localStorage.removeItem(LS_FRIENDS); localStorage.removeItem(LS_CHATS); } catch {}
+    state.chatCleared = loadObj(chatClearedKey());
+
+    persistLocal();
+    render();
+    renderAccount();
+
+    await ensureMyPresence();
+    await resolvePendingFriends();
     await pushNow();
-    await pullMessagesFromCloud(null);
     await refreshFriendsPresence(true);
+    await pullMessagesFromCloud();
+    startSocial();
+    renderAccount();
+    renderSteamFriends();
   }
 
   async function pushNow() {
@@ -1787,35 +1897,21 @@ kbd {
     }
     clearTimeout(cloud.timer);
     setSync('syncing');
-    const effectiveGame = state.presence === 'offline' ? null : (state.nowPlaying || null);
-    const friendsToSave = state.friends.map(f => ({
-      tag: f.tag,
-      userId: f.userId || '',
-      playing: f.playing || '',
-      presence: f.presence || 'offline',
-      updatedAt: f.updatedAt || '',
-      addedAt: f.addedAt || ''
-    }));
     const payload = {
       user_id: cloud.user.id,
-      nome_exibicao: getMyDisplayName(),
       avatar_url: state.profilePhoto || null,
       favoritos: state.favs,
       recentes: state.recents,
-      amigos: friendsToSave,
-      jogo_atual: effectiveGame,
+      amigos: state.friends.filter(f => f.id).map(f => ({ id: f.id, tag: f.tag })),
       atualizado_em: new Date().toISOString()
     };
     let { error } = await cloud.client.from(CONFIG.TABLE).upsert(payload, { onConflict: 'user_id' });
-    if (error && /(amigos|jogo_atual|nome_exibicao|avatar_url)/i.test(error.message || '')) {
-      const fallbackPayload = {
-        user_id: cloud.user.id,
-        favoritos: state.favs,
-        recentes: state.recents,
-        atualizado_em: payload.atualizado_em
-      };
-      ({ error } = await cloud.client.from(CONFIG.TABLE).upsert(fallbackPayload, { onConflict: 'user_id' }));
+    if (error && /(amigos|avatar_url)/i.test(error.message || '')) {
+      delete payload.amigos;
+      delete payload.avatar_url;
+      ({ error } = await cloud.client.from(CONFIG.TABLE).upsert(payload, { onConflict: 'user_id' }));
     }
+    await pushPresence();
     if (error) { setSync('error'); setMsg(error.message, 'err'); return; }
     setSync('saved');
   }
@@ -1915,18 +2011,20 @@ kbd {
   async function logout() {
     if (cloud.client && cloud.user) {
       clearTimeout(cloud.timer);
-      try {
-        await cloud.client
-          .from(CONFIG.TABLE)
-          .upsert({
-            user_id: cloud.user.id,
-            jogo_atual: null,
-            atualizado_em: new Date(Date.now() - ONLINE_WINDOW_MS - 1000).toISOString()
-          }, { onConflict: 'user_id' });
-      } catch {}
+      stopSocial();
+      // Aparece offline para os amigos na hora, sem esperar o tempo limite
+      if (cloud.myTag && cloud.socialOk) {
+        try {
+          await cloud.client.from(CONFIG.PRESENCE_TABLE)
+            .update({ status: 'offline', jogo_atual: null, visto_em: new Date().toISOString() })
+            .eq('user_id', cloud.user.id);
+        } catch {}
+      }
       try { await cloud.client.auth.signOut(); } catch {}
       cloud.user = null;
+      cloud.session = null;
     }
+    resetSocialState();
     state.nowPlaying = '';
     setSync('local');
     setMsg('Você saiu da conta.', 'ok');
@@ -1935,98 +2033,85 @@ kbd {
     renderChat();
   }
 
-  /* ---------- Amigos + Chat salvo na nuvem ---------- */
-  function addFriend(rawTag) {
+  /* ---------- Amigos ---------- */
+  async function addFriend(rawTag) {
     if (!isCloudAuthenticated()) {
       openAccount();
       return;
     }
-    const tag = (rawTag || '').trim().replace(/\s+/g, ' ').slice(0, 64);
-    if (!tag) {
-      setSteamMsg('Digite o nickname, e-mail ou UUID do amigo.', 'err');
+    const tag = toTag(rawTag);
+    if (!TAG_RE.test(tag)) {
+      setSteamMsg('Digite a tag do amigo (ex.: moonz). Use de 2 a 24 letras, números, ponto, traço ou _.', 'err');
       $('#steam-add-input').focus();
       return;
     }
-    const myAliases = getMyAliases();
-    if (myAliases.has(norm(tag))) {
-      setSteamMsg('Você não pode adicionar a si mesmo.', 'err');
+    if (tag === cloud.myTag) {
+      setSteamMsg('Essa é a sua própria tag.', 'err');
       return;
     }
-    if (state.friends.some(f => norm(f.tag) === norm(tag))) {
-      setSteamMsg(`"${tag}" já está na sua lista de amigos.`, 'err');
+    if (state.friends.some(f => f.tag === tag)) {
+      setSteamMsg(`@${tag} já está na sua lista.`, 'err');
       return;
     }
-    state.friends.unshift({
-      tag,
-      userId: '',
-      playing: '',
-      presence: 'offline',
-      updatedAt: '',
-      avatarUrl: '',
-      addedAt: new Date().toISOString()
-    });
-    state.selectedFriend = tag;
+    setSteamMsg('Procurando…');
+    const { data, error } = await cloud.client.from(CONFIG.PRESENCE_TABLE)
+      .select(PRESENCE_COLS).eq('tag', tag).maybeSingle();
+    if (error) { socialError(error); return; }
+    if (!data) {
+      setSteamMsg(`Ninguém com a tag @${tag}. Peça para seu amigo entrar no MnzPlay e te passar a tag dele (ela aparece no topo desta aba).`, 'err');
+      return;
+    }
+    if (state.friends.some(f => f.id === data.user_id)) {
+      setSteamMsg(`@${tag} já está na sua lista.`, 'err');
+      return;
+    }
+    const friend = friendFromRow(data);
+    state.friends.unshift(friend);
+    state.selectedFriend = friendKey(friend);
     $('#steam-add-input').value = '';
-    persistLocal();
     schedulePush();
     renderSteamFriends();
     renderChat();
-    pullMessagesFromCloud(tag);
-    refreshFriendsPresence(true);
-    setSteamMsg(`"${tag}" adicionado à lista de amigos.`, 'ok');
+    setSteamMsg(`@${tag} adicionado. Para ele ver você na lista, ele também precisa te adicionar (ou é só você mandar uma mensagem).`, 'ok');
   }
 
-  function editFriendGame(tag) {
-    if (!isCloudAuthenticated()) return;
-    const friend = state.friends.find(f => norm(f.tag) === norm(tag));
-    if (!friend) return;
-    const sugestoes = GAMES.map(g => g.titulo).join(', ');
-    const nextRaw = window.prompt(
-      `Qual jogo ${friend.tag} está jogando agora? (deixe vazio para sair do jogo)\nCatálogo: ${sugestoes}`,
-      friend.playing || ''
-    );
-    if (nextRaw === null) return;
-    friend.playing = resolveGameLabel(nextRaw);
-    friend.presence = friend.playing ? 'online' : (friend.presence === 'offline' ? 'online' : friend.presence);
-    friend.updatedAt = new Date().toISOString();
-    persistLocal();
+  function removeFriend(key) {
+    const f = state.friends.find(x => friendKey(x) === key);
+    if (!f) return;
+    if (!window.confirm(`Remover ${friendLabel(f)} da sua lista de amigos?`)) return;
+    state.friends = state.friends.filter(x => friendKey(x) !== key);
+    delete state.unread[key];
+    updateFriendsBadge();
+    if (state.selectedFriend === key) state.selectedFriend = null;
     schedulePush();
     renderSteamFriends();
-    if (state.selectedFriend && norm(state.selectedFriend) === norm(friend.tag)) renderChat();
-    setSteamMsg(
-      friend.playing
-        ? `${friend.tag} agora está jogando ${friend.playing}.`
-        : `${friend.tag} parou de jogar.`,
-      'ok'
-    );
+    renderChat();
+    setSteamMsg(`${friendLabel(f)} removido.`, 'ok');
   }
 
-  function removeFriend(tag) {
-    if (!isCloudAuthenticated()) return;
-    state.friends = state.friends.filter(f => norm(f.tag) !== norm(tag));
-    if (state.selectedFriend && norm(state.selectedFriend) === norm(tag)) {
-      state.selectedFriend = state.friends[0] ? state.friends[0].tag : null;
+  function selectFriendForChat(key) {
+    state.selectedFriend = key;
+    if (state.unread[key]) {
+      delete state.unread[key];
+      updateFriendsBadge();
     }
-    persistLocal();
-    schedulePush();
     renderSteamFriends();
     renderChat();
-    setSteamMsg(`"${tag}" removido.`, 'ok');
-  }
-
-  function selectFriendForChat(tag) {
-    state.selectedFriend = tag;
-    renderSteamFriends();
-    renderChat();
-    if (isCloudAuthenticated()) pullMessagesFromCloud(tag);
-    $('#chat-input').focus();
+    const input = $('#chat-input');
+    if (!input.disabled) input.focus();
   }
 
   function getFriendBucket(friend) {
-    const active = isRecentlyActive(friend.updatedAt);
-    if (friend.playing && friend.presence !== 'offline' && active) return 'ingame';
-    if (friend.presence === 'offline' || !active) return 'offline';
+    if (friend.presence === 'offline' || !friend.id) return 'offline';
+    if (friend.playing) return 'ingame';
     return 'online';
+  }
+
+  function friendStatusText(f) {
+    if (!f.id) return 'Tag não encontrada';
+    if (f.presence === 'offline') return 'Offline';
+    if (f.playing) return `Em jogo: ${f.playing}`;
+    return f.presence === 'away' ? 'Ausente' : 'Online';
   }
 
   function renderSteamFriends() {
@@ -2035,14 +2120,20 @@ kbd {
     $('#friends-auth-gate').hidden = authed;
     $('#friends-content').hidden = !authed;
     if (!authed) {
-      counter.textContent = 'Conta necessária';
+      if (state.tab === 'amigos') counter.textContent = 'Conta necessária';
       return;
     }
+    if (state.tab === 'amigos') {
+      const n = state.friends.length;
+      counter.textContent = `${n} ${n === 1 ? 'amigo' : 'amigos'}`;
+    }
 
-    counter.textContent = `${state.friends.length} ${state.friends.length === 1 ? 'amigo' : 'amigos'}`;
-    const myName = getMyDisplayName();
-    setNameWithDevBadge($('#steam-my-name'), myName);
+    setNameWithDevBadge($('#steam-my-name'), getMyDisplayName());
     $('#steam-my-presence').value = state.presence;
+
+    const tagRow = $('#steam-my-tag-row');
+    tagRow.hidden = !cloud.myTag;
+    $('#steam-my-tag').textContent = cloud.myTag ? '@' + cloud.myTag : '';
 
     const myDot = $('#steam-my-dot');
     const mySub = $('#steam-my-sub');
@@ -2051,7 +2142,7 @@ kbd {
 
     if (state.presence === 'offline') {
       myDot.classList.add('offline');
-      mySub.textContent = 'Invisível / Offline';
+      mySub.textContent = 'Invisível (amigos veem você offline)';
     } else if (state.nowPlaying) {
       myDot.classList.add('ingame');
       mySub.classList.add('ingame');
@@ -2065,30 +2156,29 @@ kbd {
       mySub.classList.add('online');
     }
 
-    const q = norm(state.friendFilter.trim());
-    const filtered = q
-      ? state.friends.filter(f => norm(f.tag).includes(q) || norm(f.playing).includes(q))
-      : state.friends;
-
-    const groups = {
-      ingame: filtered.filter(f => getFriendBucket(f) === 'ingame'),
-      online: filtered.filter(f => getFriendBucket(f) === 'online'),
-      offline: filtered.filter(f => getFriendBucket(f) === 'offline')
-    };
-
     const container = $('#steam-groups');
     container.innerHTML = '';
+
+    const q = norm(state.friendFilter.trim());
+    const filtered = q
+      ? state.friends.filter(f => norm(f.tag).includes(q) || norm(f.nome).includes(q) || norm(f.playing).includes(q))
+      : state.friends;
 
     if (!filtered.length) {
       const box = document.createElement('div');
       box.className = 'empty';
       box.style.padding = '36px 14px';
-      box.innerHTML = state.friends.length
-        ? '<strong>Nenhum amigo corresponde ao filtro</strong>Tente outro nome ou jogo.'
-        : '<strong>Sua lista de amigos está vazia</strong>Adicione um amigo pelo campo acima para ver quem está jogando e abrir o chat.';
+      const strong = document.createElement('strong');
+      strong.textContent = state.friends.length ? 'Nenhum amigo corresponde ao filtro' : 'Sua lista de amigos está vazia';
+      box.append(strong, state.friends.length
+        ? 'Tente outro nome ou jogo.'
+        : 'Adicione um amigo pela tag dele no campo acima. Passe a sua tag (no topo) para ele também.');
       container.appendChild(box);
       return;
     }
+
+    const groups = { ingame: [], online: [], offline: [] };
+    filtered.forEach(f => groups[getFriendBucket(f)].push(f));
 
     const meta = [
       { key: 'ingame', label: 'Em jogo', cls: 'ingame' },
@@ -2103,63 +2193,76 @@ kbd {
       const sec = document.createElement('div');
       const head = document.createElement('div');
       head.className = `steam-group-title ${gMeta.cls}`;
-      head.innerHTML = `<span>${gMeta.label}</span><span>${list.length}</span>`;
+      const hl = document.createElement('span');
+      hl.textContent = gMeta.label;
+      const hc = document.createElement('span');
+      hc.textContent = list.length;
+      head.append(hl, hc);
 
       const ul = document.createElement('ul');
       ul.className = 'steam-group-list';
 
       list.forEach(f => {
+        const key = friendKey(f);
         const li = document.createElement('li');
-        const isSelected = state.selectedFriend && norm(state.selectedFriend) === norm(f.tag);
+        const isSelected = state.selectedFriend === key;
         li.className = `steam-friend ${gMeta.key}` + (isSelected ? ' selected' : '');
-        if (isSelected) li.style.boxShadow = 'inset 0 0 0 1px var(--accent-2)';
 
         const main = document.createElement('div');
         main.className = 'steam-friend-main';
-        main.title = `Abrir chat com ${f.tag}`;
-        main.addEventListener('click', () => selectFriendForChat(f.tag));
+        main.tabIndex = 0;
+        main.setAttribute('role', 'button');
+        main.title = `Abrir chat com ${friendLabel(f)}`;
+        main.addEventListener('click', () => selectFriendForChat(key));
+        main.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectFriendForChat(key); }
+        });
 
         const av = document.createElement('div');
         av.className = 'steam-friend-av';
-        const fLetter = (f.tag[0] || '?').toUpperCase();
-        if (f.avatarUrl) {
-          const avImg = document.createElement('img');
-          avImg.src = f.avatarUrl;
-          avImg.alt = f.tag;
-          avImg.onerror = () => {
-            avImg.remove();
-            av.prepend(document.createTextNode(fLetter));
-          };
-          av.appendChild(avImg);
+        if (f.avatar) {
+          const im = document.createElement('img');
+          im.src = f.avatar;
+          im.alt = '';
+          im.onerror = () => { im.remove(); av.prepend(document.createTextNode((f.tag[0] || '?').toUpperCase())); };
+          av.appendChild(im);
         } else {
-          av.textContent = fLetter;
+          av.textContent = (friendLabel(f).replace('@', '')[0] || '?').toUpperCase();
         }
         const dot = document.createElement('span');
-        dot.className = `steam-state-dot ${gMeta.key}`;
+        dot.className = `steam-state-dot ${gMeta.key === 'online' && f.presence === 'away' ? 'away' : gMeta.key}`;
         av.appendChild(dot);
 
         const txt = document.createElement('div');
         txt.className = 'steam-friend-text';
         const nm = document.createElement('div');
         nm.className = 'steam-friend-name';
-        nm.appendChild(buildNameFragment(f.tag));
-
+        nm.appendChild(buildNameFragment(friendLabel(f), false));
+        if (f.nome) {
+          const tg = document.createElement('span');
+          tg.className = 'steam-friend-tag';
+          tg.textContent = ' @' + f.tag;
+          nm.appendChild(tg);
+        }
         const st = document.createElement('div');
         st.className = `steam-friend-status ${gMeta.key}`;
-        if (gMeta.key === 'ingame') {
-          st.textContent = `Em jogo: ${f.playing}`;
-        } else if (gMeta.key === 'online') {
-          st.textContent = f.presence === 'away' ? 'Ausente' : 'Online';
-        } else {
-          st.textContent = 'Offline';
-        }
+        st.textContent = friendStatusText(f);
         txt.append(nm, st);
         main.append(av, txt);
 
         const acts = document.createElement('div');
         acts.className = 'steam-friend-actions';
 
-        const matchedGame = f.playing ? findGameByLabel(f.playing) : null;
+        const unread = state.unread[key] || 0;
+        if (unread) {
+          const badge = document.createElement('span');
+          badge.className = 'steam-unread';
+          badge.textContent = unread > 99 ? '99+' : String(unread);
+          badge.title = `${unread} mensagem(ns) nova(s)`;
+          acts.appendChild(badge);
+        }
+
+        const matchedGame = gMeta.key === 'ingame' ? findGameByLabel(f.playing) : null;
         if (matchedGame) {
           const playBtn = document.createElement('button');
           playBtn.type = 'button';
@@ -2170,22 +2273,15 @@ kbd {
           acts.appendChild(playBtn);
         }
 
-        const setGameBtn = document.createElement('button');
-        setGameBtn.type = 'button';
-        setGameBtn.className = 'btn btn-sm';
-        setGameBtn.textContent = 'Jogo';
-        setGameBtn.title = `Definir jogo atual de ${f.tag}`;
-        setGameBtn.addEventListener('click', (e) => { e.stopPropagation(); editFriendGame(f.tag); });
-
         const remBtn = document.createElement('button');
         remBtn.type = 'button';
         remBtn.className = 'btn danger btn-sm';
         remBtn.textContent = '✕';
-        remBtn.title = `Remover ${f.tag}`;
-        remBtn.setAttribute('aria-label', `Remover ${f.tag}`);
-        remBtn.addEventListener('click', (e) => { e.stopPropagation(); removeFriend(f.tag); });
+        remBtn.title = `Remover ${friendLabel(f)}`;
+        remBtn.setAttribute('aria-label', `Remover ${friendLabel(f)}`);
+        remBtn.addEventListener('click', (e) => { e.stopPropagation(); removeFriend(key); });
 
-        acts.append(setGameBtn, remBtn);
+        acts.appendChild(remBtn);
         li.append(main, acts);
         ul.appendChild(li);
       });
@@ -2195,22 +2291,27 @@ kbd {
     });
   }
 
+  /* ---------- Chat ---------- */
   function renderChat() {
-    const friend = (isCloudAuthenticated() && state.selectedFriend)
-      ? state.friends.find(f => norm(f.tag) === norm(state.selectedFriend))
-      : null;
-
+    const friend = getSelectedFriend();
     const logEl = $('#chat-log');
-    const emptyChat = $('#chat-empty');
+    // O aviso some do DOM quando há mensagens; recria quando precisar
+    let emptyChat = $('#chat-empty');
+    if (!emptyChat) {
+      emptyChat = document.createElement('div');
+      emptyChat.className = 'chat-empty';
+      emptyChat.id = 'chat-empty';
+    }
     const inputEl = $('#chat-input');
     const sendBtn = $('#btn-chat-send');
     const clearBtn = $('#btn-chat-clear');
     const syncBtn = $('#btn-chat-sync');
+    const stEl = $('#chat-friend-status');
 
     if (!friend) {
       $('#chat-friend-name').textContent = 'Selecione um amigo';
-      $('#chat-friend-status').textContent = 'Clique em um amigo para abrir o chat';
-      $('#chat-friend-status').className = '';
+      stEl.textContent = cloud.user ? 'Clique em um amigo para abrir o chat' : 'Entre na sua conta para conversar';
+      stEl.className = '';
       inputEl.disabled = true;
       sendBtn.disabled = true;
       clearBtn.disabled = true;
@@ -2221,31 +2322,27 @@ kbd {
       return;
     }
 
-    $('#chat-friend-name').textContent = friend.tag;
-    const stEl = $('#chat-friend-status');
-    const bucket = getFriendBucket(friend);
-    if (bucket === 'ingame') {
-      stEl.textContent = `Em jogo: ${friend.playing}`;
-      stEl.className = 'ingame';
-    } else if (bucket === 'offline') {
-      stEl.textContent = 'Offline';
-      stEl.className = '';
-    } else {
-      stEl.textContent = friend.presence === 'away' ? 'Ausente' : 'Online';
-      stEl.className = '';
-    }
+    $('#chat-friend-name').textContent = friendLabel(friend);
+    stEl.textContent = friendStatusText(friend);
+    stEl.className = getFriendBucket(friend) === 'ingame' ? 'ingame' : '';
 
-    inputEl.disabled = false;
-    sendBtn.disabled = false;
-    clearBtn.disabled = false;
-    syncBtn.disabled = false;
+    const canSend = Boolean(cloud.user && friend.id && cloud.socialOk);
+    inputEl.disabled = !canSend;
+    sendBtn.disabled = !canSend;
+    syncBtn.disabled = !canSend;
 
-    const key = norm(friend.tag);
-    const msgs = Array.isArray(state.chats[key]) ? state.chats[key] : [];
+    const key = friendKey(friend);
+    const cleared = timeOf(state.chatCleared[key]);
+    const msgs = (state.chats[key] || []).filter(m => m.pending || m.failed || timeOf(m.createdAt) > cleared);
+    clearBtn.disabled = !msgs.length;
+
+    const wasAtBottom = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 40;
     logEl.innerHTML = '';
 
     if (!msgs.length) {
-      emptyChat.textContent = `Nenhuma mensagem com ${friend.tag} ainda. Mande um oi!`;
+      emptyChat.textContent = friend.id
+        ? `Nenhuma mensagem com ${friendLabel(friend)} ainda. Mande um oi!`
+        : `@${friend.tag} não foi encontrado na nuvem. Confira a tag e adicione de novo.`;
       logEl.appendChild(emptyChat);
       return;
     }
@@ -2253,104 +2350,66 @@ kbd {
     const frag = document.createDocumentFragment();
     msgs.forEach(m => {
       const div = document.createElement('div');
-      div.className = 'chat-msg' + (m.fromMe ? ' me' : '');
+      div.className = 'chat-msg' + (m.fromMe ? ' me' : '') + (m.failed ? ' failed' : '');
       const body = document.createElement('div');
       body.textContent = m.text;
       const tm = document.createElement('time');
-      tm.textContent = `${m.time || ''}${m.cloudSaved ? ' • nuvem' : ''}`;
+      const extra = m.failed ? ' • não enviada' : (m.pending ? ' • enviando…' : '');
+      tm.textContent = formatTimePt(m.createdAt) + extra;
       div.append(body, tm);
       frag.appendChild(div);
     });
     logEl.appendChild(frag);
-    logEl.scrollTop = logEl.scrollHeight;
+    if (wasAtBottom || msgs[msgs.length - 1].fromMe) logEl.scrollTop = logEl.scrollHeight;
   }
 
   async function sendChatMessage(rawText) {
-    if (!isCloudAuthenticated()) {
-      openAccount();
+    const friend = getSelectedFriend();
+    if (!isCloudAuthenticated()) { openAccount(); return; }
+    if (!friend) return;
+    if (!friend.id) {
+      setSteamMsg('Esse amigo não foi encontrado na nuvem.', 'err');
       return;
     }
-    const friend = state.selectedFriend
-      ? state.friends.find(f => norm(f.tag) === norm(state.selectedFriend))
-      : null;
-    if (!friend) return;
     const text = (rawText || '').trim().slice(0, 500);
     if (!text) return;
 
-    const key = norm(friend.tag);
-    if (!Array.isArray(state.chats[key])) state.chats[key] = [];
-    const nowIso = new Date().toISOString();
-    const localId = `cloud-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const msgObj = normalizeMsg({
-      id: localId,
-      fromMe: true,
-      text,
-      time: formatTimePt(nowIso),
-      createdAt: nowIso,
-      cloudSaved: false
-    });
-
-    state.chats[key].push(msgObj);
+    const key = friend.id;
+    const tmpId = `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    if (!state.chats[key]) state.chats[key] = [];
+    state.chats[key].push({ id: tmpId, fromMe: true, text, createdAt: new Date().toISOString(), pending: true });
     $('#chat-input').value = '';
-    persistLocal();
     renderChat();
 
-    setSync('syncing');
-    const destKey = friend.userId && norm(friend.tag) === norm(friend.userId) ? norm(friend.userId) : key;
     const { data, error } = await cloud.client
       .from(CONFIG.MSG_TABLE)
-      .insert({
-        remetente_id: cloud.user.id,
-        remetente_nome: getMyDisplayName(),
-        remetente_chave: norm(getMyDisplayName()),
-        destinatario_chave: destKey,
-        texto: text,
-        criado_em: nowIso
-      })
-      .select('id, criado_em')
-      .maybeSingle();
+      .insert({ remetente_id: cloud.user.id, destinatario_id: friend.id, texto: text })
+      .select(MSG_COLS)
+      .single();
 
+    const list = state.chats[key] || [];
+    const idx = list.findIndex(m => m.id === tmpId);
     if (error) {
-      setSync('error');
-      setSteamMsg('Falhou ao enviar mensagem para a nuvem: ' + error.message, 'err');
+      if (idx >= 0) { list[idx].pending = false; list[idx].failed = true; }
+      socialError(error);
+      renderChat();
       return;
     }
-
-    if (data && data.id) {
-      const target = (state.chats[key] || []).find(item => item.id === localId);
-      if (target) {
-        target.id = data.id;
-        target.createdAt = data.criado_em || nowIso;
-        target.time = formatTimePt(target.createdAt);
-        target.cloudSaved = true;
-        persistLocal();
-        renderChat();
-      }
-    }
-    setSync('saved');
+    if (idx >= 0) list.splice(idx, 1);
+    addMessageRow(data); // se o polling já trouxe essa mensagem, não duplica
+    renderChat();
   }
 
-  async function clearSelectedChat() {
-    if (!state.selectedFriend) return;
-    const key = norm(state.selectedFriend);
-    state.chats[key] = [];
-    persistLocal();
+  /* Limpar só esconde a conversa para você; o amigo continua vendo o histórico dele */
+  function clearSelectedChat() {
+    const friend = getSelectedFriend();
+    if (!friend) return;
+    const key = friendKey(friend);
+    state.chatCleared[key] = new Date().toISOString();
+    save(chatClearedKey(), state.chatCleared);
+    state.chats[key] = (state.chats[key] || []).filter(m => m.pending);
     renderChat();
-
-    if (isCloudAuthenticated()) {
-      setSync('syncing');
-      const { error } = await cloud.client
-        .from(CONFIG.MSG_TABLE)
-        .delete()
-        .eq('remetente_id', cloud.user.id)
-        .eq('destinatario_chave', key);
-      if (error) {
-        setSync('error');
-        setSteamMsg('Erro ao apagar conversa na nuvem: ' + error.message, 'err');
-        return;
-      }
-      setSync('saved');
-    }
+    setSteamMsg('Conversa limpa só para você.', 'ok');
   }
 
   /* ---------- Modal de conta ---------- */
@@ -2369,7 +2428,8 @@ kbd {
     if (logged && cloud.user) {
       const anon = Boolean(cloud.user.is_anonymous);
       const nick = cloud.user.user_metadata && cloud.user.user_metadata.nickname;
-      const who = anon ? 'Convidado' : (nick ? `${nick} (${cloud.user.email || ''})` : (cloud.user.email || 'Conta'));
+      const base = anon ? 'Convidado' : (nick || cloud.user.email || 'Conta');
+      const who = cloud.myTag ? `${base} (@${cloud.myTag})` : base;
       $('#acc-kind').textContent = anon ? 'Sessão de convidado (nuvem)' : 'Conta conectada';
       $('#acc-who').textContent = who;
     }
@@ -2434,6 +2494,10 @@ kbd {
     }
 
     if (isFriends) {
+      if (state.selectedFriend && state.unread[state.selectedFriend]) {
+        delete state.unread[state.selectedFriend];
+        updateFriendsBadge();
+      }
       renderSteamFriends();
       renderChat();
       if (isCloudAuthenticated()) refreshFriendsPresence(true);
@@ -2663,6 +2727,9 @@ kbd {
       try { return { url: makeUrl(base64ToBlob(g.romBase64)) }; }
       catch { return { url: null, reason: 'O romBase64 deste jogo é inválido.' }; }
     }
+    if (location.protocol === 'file:') {
+      return { url: null, reason: 'Abrindo o site direto do arquivo, o navegador não deixa ler a pasta roms/.' };
+    }
     try {
       const res = await fetch(g.arquivo, { cache: 'no-cache' });
       const type = res.headers.get('content-type') || '';
@@ -2838,18 +2905,7 @@ p{margin:0;color:#9a8bb3;max-width:480px;line-height:1.5;font-size:.92rem}
     renderAccount();
     renderSteamFriends();
     render();
-    if (isCloudAuthenticated()) {
-      try {
-        await cloud.client
-          .from(CONFIG.TABLE)
-          .upsert({
-            user_id: cloud.user.id,
-            jogo_atual: null,
-            atualizado_em: new Date().toISOString()
-          }, { onConflict: 'user_id' });
-        setSync('saved');
-      } catch {}
-    }
+    await pushPresence();
     if (last) { const el = grid.querySelector(`[data-id="${last.id}"]`); if (el) el.focus(); }
   }
 
@@ -2929,7 +2985,7 @@ p{margin:0;color:#9a8bb3;max-width:480px;line-height:1.5;font-size:.92rem}
       pill.classList.add('connected');
       label.textContent = pads.length > 1 ? `Controle ativo (${pads.length})` : 'Controle ativo';
       const namesList = pads.map(item => `Slot ${item.index + 1}: ${(item.pad.id || 'Controle').replace(/</g, '&lt;')}`).join('<br>');
-      info.innerHTML = '<strong>Controle conectado:</strong><br>' + namesList + '<br>D-Pad/Analógico: mover • A: jogar • Y: virar mídia • X: favoritar • Start: config • B: voltar.';
+      info.innerHTML = '<strong>Controle conectado:</strong><br>' + namesList + '<br>D-Pad/Analógico: mover • A: jogar • Y: virar mídia • X: favoritar • Start: config • B: voltar • Select+Start: sair do jogo.';
     } else {
       padState.connectedName = null;
       pill.classList.remove('connected');
@@ -3040,10 +3096,7 @@ p{margin:0;color:#9a8bb3;max-width:480px;line-height:1.5;font-size:.92rem}
       return;
     }
 
-    if (!player.hidden) {
-      if (btnIdx === 1 && !document.fullscreenElement) closeGame();
-      return;
-    }
+    if (!player.hidden) return; // durante o jogo os botões são do emulador
 
     const cards = [...grid.querySelectorAll('.card')];
     const activeCardIdx = cards.indexOf(document.activeElement);
@@ -3101,6 +3154,13 @@ p{margin:0;color:#9a8bb3;max-width:480px;line-height:1.5;font-size:.92rem}
       else if (up) handleGamepadDir('up', now);
       else if (down) handleGamepadDir('down', now);
 
+      // No jogo: segurar Select + Start volta ao menu (B é botão do jogo)
+      if (!player.hidden) {
+        const combo = Boolean(isButtonPressed(b[8]) && isButtonPressed(b[9]));
+        if (combo && !padState.comboHeld) closeGame();
+        padState.comboHeld = combo;
+      }
+
       const watchButtons = [0, 1, 2, 3, 4, 5, 9];
       for (let i = 0; i < watchButtons.length; i++) {
         const idx = watchButtons[i];
@@ -3129,10 +3189,12 @@ p{margin:0;color:#9a8bb3;max-width:480px;line-height:1.5;font-size:.92rem}
 
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && isCloudAuthenticated()) {
-      if (state.presence !== 'offline') pushNow();
+      pushPresence();
+      pullMessagesFromCloud();
       refreshFriendsPresence(true);
     }
   });
+  window.addEventListener('pagehide', sendOfflineBeacon);
 
   /* ---------- Eventos ---------- */
   document.querySelectorAll('.tab').forEach(btn => btn.addEventListener('click', () => {
@@ -3162,9 +3224,6 @@ p{margin:0;color:#9a8bb3;max-width:480px;line-height:1.5;font-size:.92rem}
   $('#btn-reset-local').addEventListener('click', () => {
     state.favs = [];
     state.recents = [];
-    state.friends = [];
-    state.chats = {};
-    state.selectedFriend = null;
     state.nowPlaying = '';
     state.presence = 'online';
     state.customCovers = {};
@@ -3210,7 +3269,7 @@ p{margin:0;color:#9a8bb3;max-width:480px;line-height:1.5;font-size:.92rem}
   $('#acc-form').addEventListener('submit', submitAuthForm);
   $('#btn-anon').addEventListener('click', enterGuest);
   $('#btn-logout').addEventListener('click', logout);
-  $('#btn-syncnow').addEventListener('click', async () => { setMsg(''); await pushNow(); await pullMessagesFromCloud(state.selectedFriend || null); });
+  $('#btn-syncnow').addEventListener('click', async () => { setMsg(''); await pushNow(); await pullMessagesFromCloud(); });
 
   $('#steam-my-presence').addEventListener('change', (e) => {
     state.presence = e.target.value;
@@ -3219,8 +3278,10 @@ p{margin:0;color:#9a8bb3;max-width:480px;line-height:1.5;font-size:.92rem}
     schedulePush();
   });
   $('#btn-steam-refresh').addEventListener('click', async () => {
+    if (!isCloudAuthenticated()) return;
     setSteamMsg('');
-    if (isCloudAuthenticated()) await pushNow();
+    await pushNow();
+    await pullMessagesFromCloud();
     await refreshFriendsPresence(false);
   });
   $('#steam-filter').addEventListener('input', (e) => {
@@ -3237,11 +3298,20 @@ p{margin:0;color:#9a8bb3;max-width:480px;line-height:1.5;font-size:.92rem}
   });
   $('#btn-chat-sync').addEventListener('click', async () => {
     if (isCloudAuthenticated()) {
-      await pullMessagesFromCloud(state.selectedFriend || null);
+      await pullMessagesFromCloud();
       setSteamMsg('Mensagens atualizadas.', 'ok');
     }
   });
   $('#btn-chat-clear').addEventListener('click', clearSelectedChat);
+  $('#btn-copy-tag').addEventListener('click', async () => {
+    if (!cloud.myTag) return;
+    try {
+      await navigator.clipboard.writeText('@' + cloud.myTag);
+      setSteamMsg('Tag copiada! Mande para seu amigo adicionar você.', 'ok');
+    } catch {
+      setSteamMsg('Sua tag é @' + cloud.myTag, 'ok');
+    }
+  });
 
   document.addEventListener('keydown', (e) => {
     if (!settingsEl.hidden) {
@@ -3265,7 +3335,7 @@ p{margin:0;color:#9a8bb3;max-width:480px;line-height:1.5;font-size:.92rem}
     if (e.key === 'Escape' && typing) { searchEl.blur(); return; }
 
     const cards = [...grid.querySelectorAll('.card')];
-    if (!cards.length || state.tab === 'amigos' || state.tab === 'conquistas') return;
+    if (!cards.length || state.tab === 'amigos' || state.tab === 'conquistas' || state.tab === 'configuracoes') return;
     if (typing) { if (e.key === 'ArrowDown') { e.preventDefault(); cards[0].focus(); } return; }
 
     const idx = cards.indexOf(document.activeElement);
