@@ -18,8 +18,13 @@ A single-file web gaming and emulation portal (`index.html`) built with vanilla 
 ## 🏗️ Architecture & Backend
 
 * **Frontend:** Self-contained `index.html` (HTML, CSS, and JavaScript with no build step required).
-* **Local Storage:** Favorites, recents, settings, custom covers/backs, profile photo, and local session state persist in `localStorage` (loaded ROMs stay in browser memory for the active session only).
-* **Cloud (Supabase):** Authentication and sync backed by the `perfis` and `mensagens` tables, with seamless local/guest fallback when unconfigured or offline.
+* **Local Storage:** Favorites, recents, settings, custom covers/backs, profile photo, and local session state persist in `localStorage` (loaded ROMs stay in browser memory for the active session only). Friends and chat require a signed-in account.
+* **Cloud (Supabase):** Authentication plus three tables:
+  * `perfis` – private per user (favorites, recents, friend list).
+  * `presenca` – what friends can see (tag, display name, photo, current game, status, last seen).
+  * `chat_mensagens` – direct messages, readable only by sender and recipient.
+
+  Friends are linked by user ID and found by their **tag** (e.g. `@moonz`, shown at the top of the Friends tab). Run [`supabase/mnzplay-supabase.sql`](supabase/mnzplay-supabase.sql) once in the Supabase SQL Editor to create the tables, RLS policies and Realtime publication.
 
 ---
 
